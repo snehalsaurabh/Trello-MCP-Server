@@ -118,16 +118,18 @@ export function createSseOptionsHandler() {
 
 export function createSsePostHandler() {
   return async (req: Request, res: Response) => {
-    const requestedSessionId = getSessionIdFromRequest(req) ?? latestSessionId;
+    const requestedSessionId = getSessionIdFromRequest(req);
     if (!requestedSessionId) {
-      transportLogger.warn('Received MCP message without a session identifier');
-      return res.status(400).json({ error: 'MCP session not initialized' });
+      transportLogger.warn('Received MCP message without an explicit session identifier');
+      return res.status(400).json({
+        error: 'MCP session ID is required. Provide it via X-MCP-Session header or ?sessionId= query parameter.',
+      });
     }
 
     const transport = transportsBySession.get(requestedSessionId);
     if (!transport) {
       transportLogger.warn({ sessionId: requestedSessionId }, 'No active transport for session');
-      return res.status(400).json({ error: 'MCP transport not initialized' });
+      return res.status(400).json({ error: 'MCP transport not initialized for the provided session ID.' });
     }
 
     if (config.MCP_API_KEY && config.MCP_API_KEY.length > 0) {
