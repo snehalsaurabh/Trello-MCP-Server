@@ -5,7 +5,7 @@ import { config } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 
 const transportLogger = logger.child({ component: 'SseTransport' });
-const MESSAGE_PATH = '/mcp/sse/message';
+const MESSAGE_PATH = '/mcp/sse';
 
 const transportsBySession = new Map<string, SSEServerTransport>();
 let latestSessionId: string | null = null;
@@ -116,15 +116,8 @@ export function createSseOptionsHandler() {
   };
 }
 
-export function registerSseMessageRoutes(router: Router) {
-  router.options(MESSAGE_PATH, (req: Request, res: Response) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.status(204).end();
-  });
-
-  router.post(MESSAGE_PATH, async (req: Request, res: Response) => {
+export function createSsePostHandler() {
+  return async (req: Request, res: Response) => {
     const requestedSessionId = getSessionIdFromRequest(req) ?? latestSessionId;
     if (!requestedSessionId) {
       transportLogger.warn('Received MCP message without a session identifier');
@@ -162,5 +155,5 @@ export function registerSseMessageRoutes(router: Router) {
         res.status(500).json({ error: 'Failed to handle MCP message' });
       }
     }
-  });
+  };
 }
