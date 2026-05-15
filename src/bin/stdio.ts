@@ -1,5 +1,4 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { logger } from '../utils/logger.js';
 import { trelloMcpServer } from '../mcp/server.js';
 import { registerAllToolsAndResources } from '../mcp/registry.js';
@@ -7,19 +6,12 @@ import { registerAllToolsAndResources } from '../mcp/registry.js';
 // Initialize and run the MCP server over stdio for clients like Claude Desktop
 async function main(): Promise<void> {
   try {
-    // Create an SDK McpServer for maximum client compatibility and attach it first
-    const mcp = new McpServer({ name: 'trello-mcp-compat', version: '1.0.0' });
-    trelloMcpServer.attachMcpCompat(mcp);
-
-    // Now ensure all tools/resources are registered (so they get mirrored to the compat server)
     registerAllToolsAndResources();
 
-    // Get the underlying MCP server instance (kept for SSE/HTTP usage only)
-    // const server = trelloMcpServer.getServer();
-
-    // Create stdio transport and connect ONLY the SDK McpServer to avoid double-start
+    // Use the same low-level Server as HTTP/SSE so tools/list and callTool share one code path
+    // (avoids McpServer + z.object(rawShape) edge cases that break some clients).
     const transport = new StdioServerTransport();
-    await mcp.connect(transport);
+    await trelloMcpServer.getServer().connect(transport);
     // Important: do not log to stdout in stdio mode. Logger is already configured to stderr.
     logger.info('MCP stdio server connected');
 

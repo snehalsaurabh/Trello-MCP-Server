@@ -1,6 +1,4 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { z } from 'zod';
 import crypto from 'crypto';
 import {
   CallToolRequestSchema,
@@ -21,7 +19,6 @@ export interface McpContext {
 export class TrelloMcpServer {
   private server: Server;
   private mcpLogger = logger.child({ component: 'McpServer' });
-  private mcpCompat?: McpServer;
 
   constructor() {
     this.server = new Server(
@@ -138,59 +135,10 @@ export class TrelloMcpServer {
   ) {
     this.tools.set(name, { name, description, inputSchema, handler });
     this.mcpLogger.info({ tool: name }, 'Tool registered');
-
-    // Also register with McpServer (SDK helper) if attached for max compatibility
-    if (this.mcpCompat) {
-      const title = name
-        .replace(/_/g, ' ')
-        .replace(/\b\w/g, (c) => c.toUpperCase());
-
-      // Use Zod shape for compat server (NOT JSON Schema)
-      const isZodObject =
-        inputSchema && typeof inputSchema === 'object' && 'shape' in inputSchema;
-      const shape = isZodObject
-        ? (inputSchema as z.ZodObject<any>).shape
-        : ({} as Record<string, any>);
-
-      this.mcpCompat.registerTool(
-        name,
-        {
-          title,
-          description,
-          inputSchema: shape,
-        },
-        async (args: any) => {
-          try {
-            const result = await handler(args, {
-              requestId: crypto.randomUUID(),
-              logger: this.mcpLogger,
-            });
-            return {
-              content: [
-                {
-                  type: 'text' as const,
-                  text: JSON.stringify(result, null, 2),
-                },
-              ],
-            };
-          } catch (error) {
-            return {
-              content: [
-                {
-                  type: 'text' as const,
-                  text: `Error: ${error instanceof Error ? error.message : String(error)}`,
-                },
-              ],
-              isError: true,
-            };
-          }
-        }
-      );
-    }
   }
 
   private getRegisteredTools() {
-    return Array.from(this.tools.values()).map(tool => {
+    return Array.from(this.tools.values()).map((tool) => {
       let inputSchema: any;
       try {
         // Inline refs to maximize client compatibility
@@ -205,12 +153,15 @@ export class TrelloMcpServer {
           additionalProperties: true,
         };
       }
+      const title = tool.name
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
       return {
         name: tool.name,
+        title,
         description: tool.description,
-        // MCP protocol expects input_schema (snake_case)
-        input_schema: inputSchema,
-      } as any;
+        inputSchema,
+      };
     });
   }
 
@@ -220,11 +171,24 @@ export class TrelloMcpServer {
       throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
     }
 
+    let parsedArgs = args;
+    const schema = tool.inputSchema;
+    if (schema && typeof schema.safeParse === 'function') {
+      const parseResult = schema.safeParse(args === undefined ? {} : args);
+      if (!parseResult.success) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `Invalid arguments for tool ${name}: ${parseResult.error.message}`
+        );
+      }
+      parsedArgs = parseResult.data;
+    }
+
     return {
       content: [
         {
           type: 'text' as const,
-          text: JSON.stringify(await tool.handler(args, context), null, 2),
+          text: JSON.stringify(await tool.handler(parsedArgs, context), null, 2),
         },
       ],
     };
@@ -288,10 +252,6 @@ export class TrelloMcpServer {
 
   getServer(): Server {
     return this.server;
-  }
-
-  attachMcpCompat(mcp: McpServer) {
-    this.mcpCompat = mcp;
   }
 }
 
